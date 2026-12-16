@@ -15,24 +15,43 @@
     var $$ = function (s, c) { return Array.prototype.slice.call((c || document).querySelectorAll(s)); };
 
     var bozza = $('#bozza'), palco = $('#palco'), tavolo = $('#tavolo'), piano = $('#piano');
-    var seg = $('#filo-seg'), punta = $('#filo-punta'), mini = $('#mini');
+    var filo = $('#filo'), seg = $('#filo-seg'), punta = $('#filo-punta');
     var zone = $$('.zona'), N = zone.length;
-    var timbro = $('.timbro'), scorri = $('#scorri');
-    var navLinks = $$('.zone a[data-z]');
+    var navLinks = $$('.menu a');
     var NS = 'http://www.w3.org/2000/svg';
 
     /* posizione delle zone sul tavolo, in schermate (x, y) */
-    var POS = [[0, 0], [1.32, .14], [1.12, 1.38], [-.04, 1.58], [.12, 2.92], [1.4, 2.8]];
-    var DW = [1, 1.15, 1.2, 1, .95, 1];
+    var POS = [[0, 0], [1.3, .18], [1.1, 1.42], [-.08, 1.6]];
+    var DW = [1, 1.1, 1, 1.1];
 
     var tav = false;
     var G = null;               /* geometria del tavolo */
     var curZone = 0, lastKey = '', tick = false;
-    var lin = { len: 0, H: 0 };
 
     function ease(u) { return u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2; }
     function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
+    var lista = $('#menu-lista'), corrente = null;
+    function segna(id, forza) {
+      if (id === corrente && !forza) return;
+      corrente = id;
+      var att = null;
+      navLinks.forEach(function (a) {
+        if (a.getAttribute('href') === '#' + id) { a.setAttribute('aria-current', 'location'); att = a; }
+        else a.removeAttribute('aria-current');
+      });
+      if (att) {
+        lista.style.setProperty('--ix', att.parentNode.offsetLeft + 'px');
+        lista.style.setProperty('--iw', att.parentNode.offsetWidth + 'px');
+      }
+      lista.style.setProperty('--io', att ? 1 : 0);
+    }
+    function sezioneInVista() {
+      var soglia = window.innerHeight * .4, id = zone[0].id;
+      zone.forEach(function (z) { if (z.getBoundingClientRect().top < soglia) id = z.id; });
+      if (window.innerHeight + window.scrollY >= root.scrollHeight - 4) id = zone[N - 1].id;
+      segna(id);
+    }
     function misuraBanner() { root.style.setProperty('--bn', bozza.offsetHeight + 'px'); }
 
     /* ================= modo TAVOLO ================= */
@@ -76,20 +95,7 @@
       var L = acc;
       root.style.setProperty('--ph', (L + sh) + 'px');
 
-      /* minimappa */
-      mini.textContent = '';
-      mini.style.setProperty('--ar-mini', (bw / bh).toFixed(3));
-      var mz = zone.map(function (z, i) {
-        var e = document.createElement('i');
-        e.textContent = 'ABCDEF'.charAt(i);
-        e.style.left = ((C[i].x - sw / 2) / bw * 100) + '%'; e.style.top = ((C[i].y - sh / 2) / bh * 100) + '%';
-        e.style.width = (sw / bw * 100) + '%'; e.style.height = (sh / bh * 100) + '%';
-        e.addEventListener('click', function () { vaiAllaZona(i, 'smooth'); });
-        mini.appendChild(e); return e;
-      });
-      var mv = document.createElement('b'); mini.appendChild(mv);
-
-      G = { sw: sw, sh: sh, bw: bw, bh: bh, C: C, paths: paths, lens: lens, dwell: dwell, trav: trav, starts: starts, L: L, mz: mz, mv: mv,
+      G = { sw: sw, sh: sh, bw: bw, bh: bh, C: C, paths: paths, lens: lens, dwell: dwell, trav: trav, starts: starts, L: L,
             top: palco.getBoundingClientRect().top + window.scrollY, dw: [] };
       lastKey = '';
       aggiornaTavolo();
@@ -118,7 +124,8 @@
         var off = vtrav >= 0 ? (j < vtrav ? 0 : j === vtrav ? G.lens[j] * (1 - e) : G.lens[j]) : (j < cz ? 0 : G.lens[j]);
         G.paths[j].style.strokeDashoffset = off;
       }
-      punta.setAttribute('transform', 'translate(' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ')');
+      punta.setAttribute('cx', cx.toFixed(1)); punta.setAttribute('cy', cy.toFixed(1));
+      filo.classList.toggle('viaggia', vtrav >= 0);
 
       /* zona corrente, ingresso dei pezzi, parallasse */
       zone[cz].classList.add('attiva');
@@ -133,15 +140,8 @@
       }
       if (cz !== curZone || !G.init) {
         curZone = cz; G.init = true;
-        navLinks.forEach(function (a) { if (+a.getAttribute('data-z') === cz) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
-        G.mz.forEach(function (m, i) { m.className = i === cz ? 'corrente' : ''; });
+        segna(zone[cz].id);
       }
-      /* riquadro della camera nella minimappa */
-      var vw = G.sw / s, vh = G.sh / s;
-      G.mv.style.left = ((cx - vw / 2) / G.bw * 100) + '%'; G.mv.style.top = ((cy - vh / 2) / G.bh * 100) + '%';
-      G.mv.style.width = (vw / G.bw * 100) + '%'; G.mv.style.height = (vh / G.bh * 100) + '%';
-      if (timbro) timbro.style.setProperty('--rot', ((window.scrollY / 6) % 360).toFixed(1));
-      if (scorri) scorri.classList.toggle('via', window.scrollY > 40);
     }
 
     function vaiAllaZona(k, behavior) {
@@ -150,58 +150,38 @@
       window.scrollTo({ top: y, behavior: behavior || 'smooth' });
     }
 
-    /* ================= modo LINEARE ================= */
-    function costruisciLineare() {
-      misuraBanner();
-      seg.textContent = '';
-      var H = piano.scrollHeight, W = piano.clientWidth;
-      var step = Math.max(520, W * .9), pts = [], y = 0, i = 0;
-      while (y < H + step) { pts.push({ x: W * (i % 2 ? .9 : .1) + Math.sin(i * 1.7) * W * .04, y: y }); y += step; i++; }
-      var d = 'M' + pts[0].x + ' ' + pts[0].y;
-      for (var j = 1; j < pts.length; j++) {
-        var a = pts[j - 1], b = pts[j];
-        d += ' C' + a.x + ' ' + (a.y + step * .5) + ' ' + b.x + ' ' + (b.y - step * .5) + ' ' + b.x + ' ' + b.y;
-      }
-      var p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); seg.appendChild(p);
-      lin.len = p.getTotalLength(); lin.p = p; lin.H = H;
-      p.style.strokeDasharray = lin.len;
-      aggiornaLineare();
-    }
-    function aggiornaLineare() {
-      if (!lin.p) return;
-      var top = piano.getBoundingClientRect().top + window.scrollY;
-      var f = reduce ? 1 : clamp((window.scrollY + window.innerHeight * .6 - top) / lin.H, 0, 1);
-      lin.p.style.strokeDashoffset = lin.len * (1 - f);
-      if (reduce) punta.setAttribute('visibility', 'hidden');
-      else { punta.removeAttribute('visibility'); var pt = lin.p.getPointAtLength(lin.len * f); punta.setAttribute('transform', 'translate(' + pt.x.toFixed(1) + ' ' + pt.y.toFixed(1) + ')'); }
-      if (timbro && !reduce) timbro.style.setProperty('--rot', ((window.scrollY / 6) % 360).toFixed(1));
-    }
-
     /* ================= modi ================= */
     function applicaModo() {
-      var vuole = mq.matches;
-      tav = vuole; root.classList.toggle('tav', vuole);
-      lin.p = null; G = null; curZone = 0; lastKey = '';
+      tav = mq.matches; root.classList.toggle('tav', tav);
+      G = null; curZone = 0; lastKey = '';
       zone.forEach(function (z) { z.style.removeProperty('--dw'); });
       piano.style.transform = '';
-      if (vuole) { costruisciTavolo(); } else { costruisciLineare(); }
+      misuraBanner();
+      if (tav) costruisciTavolo();
+      else sezioneInVista();
     }
-    function ricalcola() { if (tav) { var y = window.scrollY, rel = G ? (y - G.top) / (G.L || 1) : 0; costruisciTavolo(); window.scrollTo(0, G.top + rel * G.L); } else costruisciLineare(); }
+    function ricalcola() {
+      misuraBanner();
+      segna(corrente, true);
+      if (!tav) return;
+      var rel = G ? (window.scrollY - G.top) / (G.L || 1) : 0;
+      costruisciTavolo(); window.scrollTo(0, G.top + rel * G.L);
+    }
 
     var rt;
     window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { if (mq.matches !== tav) applicaModo(); else ricalcola(); }, 160); });
     if (mq.addEventListener) mq.addEventListener('change', function () { applicaModo(); });
     window.addEventListener('scroll', function () {
       if (tick) return; tick = true;
-      requestAnimationFrame(function () { tick = false; if (tav) aggiornaTavolo(); else aggiornaLineare(); });
+      requestAnimationFrame(function () { tick = false; if (tav) aggiornaTavolo(); else sezioneInVista(); });
     }, { passive: true });
     window.addEventListener('load', function () {
       document.fonts && document.fonts.ready.then(function () { ricalcola(); });
       ricalcola();
-      setTimeout(function () { if (tav) aggiornaTavolo(); else aggiornaLineare(); }, 250);
+      setTimeout(function () { if (tav) aggiornaTavolo(); }, 250);
     });
 
-    /* ingresso dei pezzi nel modo lineare */
+    /* comparsa in colonna */
     if ('IntersectionObserver' in window) {
       var io = new IntersectionObserver(function (es) {
         es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('attiva'); io.unobserve(e.target); } });
@@ -230,25 +210,6 @@
       if (k !== curZone) vaiAllaZona(k, 'smooth');
     });
 
-    /* ---------- menu zone (modo lineare) ---------- */
-    var zb = $('#zone-btn'), zn = $('#zone');
-    function chiudiMenu() { zn.classList.remove('aperto'); zb.setAttribute('aria-expanded', 'false'); }
-    zb.addEventListener('click', function (e) {
-      e.stopPropagation();
-      var ap = zn.classList.toggle('aperto'); zb.setAttribute('aria-expanded', ap ? 'true' : 'false');
-    });
-    zn.addEventListener('click', function (e) { if (e.target.closest('a')) chiudiMenu(); });
-    document.addEventListener('click', function (e) { if (!zn.contains(e.target) && e.target !== zb) chiudiMenu(); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && zn.classList.contains('aperto')) { chiudiMenu(); zb.focus(); } });
-
-    /* ---------- lavori: inchiostro / colori ---------- */
-    var cb = $('#colori'), lavori = $('#lavori');
-    cb.addEventListener('click', function () {
-      var on = lavori.classList.toggle('colori');
-      cb.setAttribute('aria-pressed', on ? 'true' : 'false');
-      cb.textContent = on ? 'Torna all’inchiostro' : 'Mostra a colori';
-    });
-
     /* ---------- orari: oggi, aperto ora, ago (Europe/Rome) ---------- */
     var orari = { 1: [[600, 780], [960, 1140]], 2: [[600, 780], [960, 1140]], 3: [[600, 780], [960, 1140]], 4: [[600, 780], [960, 1140]], 5: [[600, 780], [960, 1140]], 6: [], 0: [] };
     var nomi = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -262,48 +223,33 @@
     }
     function hh(m) { return Math.floor(m / 60) + ':' + ('0' + (m % 60)).slice(-2); }
     var ora = oraRoma();
-    var riga = $('tr[data-g="' + ora.g + '"]');
-    if (riga) {
-      riga.classList.add('oggi');
-      var br = $('.barre', riga), pos = (ora.m - 480) / 720 * 100;
-      if (br && pos >= 0 && pos <= 100) { var ago = document.createElement('span'); ago.className = 'ago'; ago.setAttribute('aria-hidden', 'true'); ago.style.left = pos + '%'; br.appendChild(ago); }
-    }
+    var oggi = $('.settimana [data-g="' + ora.g + '"]');
+    if (oggi) oggi.classList.add('oggi');
     var stato = $('#stato');
     if (stato) {
       var fasce = orari[ora.g], aperto = null, prossimo = null;
       fasce.forEach(function (f) { if (ora.m >= f[0] && ora.m < f[1]) aperto = f; else if (ora.m < f[0] && !prossimo) prossimo = { g: ora.g, m: f[0], oggi: true }; });
-      if (aperto) { stato.className = 'stato aperto'; stato.textContent = 'Aperto ora, fino alle ' + hh(aperto[1]) + ' (secondo gli orari indicati)'; }
+      if (aperto) { stato.className = 'stato aperto'; stato.textContent = 'Aperto ora, fino alle ' + hh(aperto[1]); }
       else {
         if (!prossimo) { for (var q = 1; q <= 7; q++) { var gg = (ora.g + q) % 7; if (orari[gg].length) { prossimo = { g: gg, m: orari[gg][0][0], oggi: false, k: q }; break; } } }
         var quando = prossimo.oggi ? 'oggi' : (prossimo.k === 1 ? 'domani' : nomi[prossimo.g]);
         stato.className = 'stato';
-        stato.textContent = 'Chiuso ora, riapre ' + quando + ' alle ' + hh(prossimo.m) + ' (secondo gli orari indicati)';
+        stato.textContent = 'Chiuso ora, riapre ' + quando + ' alle ' + hh(prossimo.m);
       }
     }
 
-    /* ---------- mappa a richiesta ---------- */
-    var mb = $('#mappa-btn');
-    if (mb) mb.addEventListener('click', function () {
-      var f = document.createElement('iframe');
-      f.title = 'Mappa: Ink Lab Tattoo Studio, via Pietro Riccio 12, Oristano';
-      f.loading = 'lazy';
-      f.src = 'https://www.openstreetmap.org/export/embed.html?bbox=8.5858%2C39.9034%2C8.5938%2C39.9074&layer=mapnik&marker=39.9054185%2C8.5898548';
-      var box = $('#mappa'); box.classList.add('caricata'); box.appendChild(f); mb.remove();
-    });
-
     /* ---------- lightbox ---------- */
     var foto = [
-      { src: 'foto/flash-nuragico.jpg', alt: 'Foglio flash su carta chiara con sei figure ispirate ai bronzetti nuragici.', cap: 'Foglio flash a tema nuragico' },
-      { src: 'foto/dotwork-nodo.jpg', alt: 'Nodo intrecciato tatuato a puntini sul collo del piede.', cap: 'Dotwork: nodo' },
-      { src: 'foto/realistico-medusa.jpg', alt: 'Medusa in bianco e nero con occhi rossi e serpenti, tatuata sulla spalla.', cap: 'Realistico: Medusa' },
-      { src: 'foto/tradizionale-rosa.jpg', alt: 'Fiore con petali rosa e un volto al centro, in stile tradizionale.', cap: 'Tradizionale: rosa' },
-      { src: 'foto/colore-fiori.jpg', alt: 'Mazzo di viole del pensiero e lavanda a colori sull\'avambraccio.', cap: 'Colore: fiori' }
+      { src: 'foto/flash-nuragico.jpg', alt: 'Foglio flash su carta chiara con sei figure ispirate ai bronzetti nuragici.' },
+      { src: 'foto/dotwork-nodo.jpg', alt: 'Nodo intrecciato tatuato a puntini sul collo del piede.' },
+      { src: 'foto/realistico-medusa.jpg', alt: 'Medusa in bianco e nero con occhi rossi e serpenti, tatuata sulla spalla.' },
+      { src: 'foto/tradizionale-rosa.jpg', alt: 'Fiore con petali rosa e un volto al centro, in stile tradizionale.' },
+      { src: 'foto/colore-fiori.jpg', alt: 'Mazzo di viole del pensiero e lavanda a colori sull\'avambraccio.' }
     ];
-    var lb = $('#lb'), img = $('#lb-img'), cap = $('#lb-cap'), num = $('#lb-n'), cur = 0;
+    var lb = $('#lb'), img = $('#lb-img'), num = $('#lb-n'), cur = 0;
     function mostra(i) {
       cur = (i + foto.length) % foto.length;
-      var f = foto[cur];
-      img.src = f.src; img.alt = f.alt; cap.textContent = f.cap + ' — dal profilo Instagram dello studio';
+      img.src = foto[cur].src; img.alt = foto[cur].alt;
       num.textContent = (cur + 1) + ' / ' + foto.length;
     }
     $$('[data-lb]').forEach(function (b) {
