@@ -225,19 +225,39 @@
 
   /* ---------- aperto o chiuso, ora italiana ---------- */
   var d = new Date(), g = d.getDay(), m = d.getHours() * 60 + d.getMinutes();
+  var anno = d.getFullYear(), mese = d.getMonth() + 1, giorno = d.getDate();
   try {
     var o = {};
-    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', weekday: 'short', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
     g = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(o.weekday);
     m = o.hour * 60 + Number(o.minute);
+    anno = Number(o.year); mese = Number(o.month); giorno = Number(o.day);
   } catch (e) {}
   var oggi = $('.orari [data-g="' + g + '"]'); if (oggi) oggi.classList.add('oggi');
-  var feriale = g >= 1 && g <= 5;
+  /* feste nazionali: gli orari di Maps non valgono, meglio far chiamare */
+  function pasquetta(a) {
+    var c = Math.floor(a / 100), n = a % 19;
+    var h = (c - Math.floor(c / 4) - Math.floor((8 * c + 13) / 25) + 19 * n + 15) % 30;
+    var i = h - Math.floor(h / 28) * (1 - Math.floor(29 / (h + 1)) * Math.floor((21 - n) / 11));
+    var l = i - (a + Math.floor(a / 4) + i + 2 - c + Math.floor(c / 4)) % 7;
+    var me = 3 + Math.floor((l + 40) / 44);
+    return Date.UTC(a, me - 1, l + 28 - 31 * Math.floor(me / 4) + 1);
+  }
+  function festa(t) {
+    var x = new Date(t);
+    return ['1-1', '6-1', '25-4', '1-5', '2-6', '15-8', '4-10', '1-11', '8-12', '25-12', '26-12'].indexOf(x.getUTCDate() + '-' + (x.getUTCMonth() + 1)) >= 0 || t === pasquetta(x.getUTCFullYear());
+  }
+  var qui = Date.UTC(anno, mese - 1, giorno), feriale = g >= 1 && g <= 5;
   var testo;
-  if (feriale && m >= 600 && m < 780) testo = 'Aperto ora, fino alle 13:00';
+  if (feriale && festa(qui)) testo = 'Oggi è festa: chiama prima di venire';
+  else if (feriale && m >= 600 && m < 780) testo = 'Aperto ora, fino alle 13:00';
   else if (feriale && m >= 960 && m < 1140) testo = 'Aperto ora, fino alle 19:00';
   else if (feriale && m < 600) testo = 'Chiuso ora, apre alle 10:00';
   else if (feriale && m >= 780 && m < 960) testo = 'Chiuso ora, riapre alle 16:00';
-  else testo = 'Chiuso ora, riapre ' + (g >= 0 && g <= 4 ? 'domani' : 'lunedì') + ' alle 10:00';
+  else {
+    var fra = 1;
+    while ((g + fra) % 7 === 0 || (g + fra) % 7 === 6 || festa(qui + fra * 864e5)) fra++;
+    testo = 'Chiuso ora, riapre ' + (fra === 1 ? 'domani' : ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'][(g + fra) % 7]) + ' alle 10:00';
+  }
   $('#stato').textContent = testo;
 })();
